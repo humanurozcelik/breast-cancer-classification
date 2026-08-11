@@ -54,8 +54,7 @@ df['tumor_size_category'] = pd.qcut(df['mean area'], q=3, labels=['Kucuk', 'Orta
 df['perimeter_to_radius_ratio'] = df['mean perimeter'] / df['mean radius']
 
 # Kategorik Değişken Encoding 
-# Ürettiğimiz 'tumor_size_category' değişkeninde doğal bir hiyerarşi
-# olduğu için Label Encoding uyguluyoruz.
+# Ürettiğimiz 'tumor_size_category' değişkeninde doğal bir hiyerarşi olduğu için Label Encoding uyguluyoruz.
 size_mapping = {'Kucuk': 0, 'Orta': 1, 'Buyuk': 2}
 df['tumor_size_encoded'] = df['tumor_size_category'].map(size_mapping)
 
@@ -126,7 +125,7 @@ from sklearn.svm import SVC
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, f1_score
 
-# En Az 3 Farklı Modelin Eğitilmesi ---
+# En Az 3 Farklı Modelin Eğitilmesi
 print("\n--- Modellerin Eğitimi ve Validation Sonuçları ---")
 
 # Modelleri tanımlıyoruz (Tekrarlanabilirlik için random_state=42 kullanıyoruz)
@@ -139,7 +138,7 @@ models = {
 # Sonuçları tutmak için boş bir sözlük oluşturuyoruz
 val_results = {}
 
-#  Validation Sonuçlarına Göre Modellerin Karşılaştırılması ---
+#  Validation Sonuçlarına Göre Modellerin Karşılaştırılması
 for model_name, model in models.items():
     # 1. Modeli Eğitim (Train) seti ile eğitiyoruz
     model.fit(X_train, y_train)
