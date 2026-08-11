@@ -22,11 +22,6 @@ Uygulanan veri ön işleme ve öznitelik seçimi adımlarının ardından eğiti
 
 SHAP (SHapley Additive exPlanations) ile yapılan açıklanabilirlik analizinde, modelin tahmin yaparken en çok `worst area` ve `worst concave points` özelliklerini dikkate aldığı görülmüştür. Bu durum, onkolojik parametrelerle ve tıbbi literatürle doğrudan örtüşmektedir.
 
-## Sonuç ve Değerlendirme
-Uygulanan veri ön işleme ve öznitelik seçimi adımlarının ardından eğitilen modeller arasında **Lojistik Regresyon**, Grid Search ile optimize edilerek en iyi performansı göstermiştir. Modelin hiç görmediği test seti üzerindeki performansı **%98 Accuracy** ve **%98 F1-Score** olarak ölçülmüştür. 
-
-SHAP (SHapley Additive exPlanations) ile yapılan açıklanabilirlik analizinde, modelin tahmin yaparken en çok `worst area` ve `worst concave points` özelliklerini dikkate aldığı görülmüştür. Bu durum, onkolojik parametrelerle ve tıbbi literatürle doğrudan örtüşmektedir.
-
 **Modelin Sınırlılıkları (Limitations):**
 1. **Veri Seti Boyutu:** 569 hastalık örneklem, küresel ve genel geçer bir klinik karar destek sistemi kurmak için nispeten küçüktür.
 2. **Klinik Geçmiş Eksikliği:** Model yalnızca dijitalleştirilmiş görüntü üzerinden elde edilen morfolojik (şekilsel) hücre özelliklerine dayanmaktadır. Hastanın yaşı, genetik yatkınlığı (ör. BRCA mutasyonları) veya aile öyküsü gibi teşhiste hayati rol oynayan demografik ve klinik verileri içermemektedir.
