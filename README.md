@@ -1,28 +1,110 @@
-# Meme Kanseri Teşhisi
+# Breast Cancer Classification with Explainable Machine Learning
 
-## Projenin Amacı
-Bu proje, biyomedikal mühendisliği perspektifiyle dijitalleştirilmiş klinik hücre çekirdeği verilerinden elde edilen sayısal özellikleri (yarıçap, pürüzsüzlük, çevre, alan vb.) kullanarak, tümörlerin **İyi Huylu** veya **Kötü Huylu** olduğunu tahmin eden uçtan uca bir makine öğrenmesi iş akışını sunmaktadır.
+A biomedical data-science project using the **Breast Cancer Wisconsin (Diagnostic)** dataset to classify samples as malignant or benign.
 
-## Veri Seti Açıklaması
-Projeye konu olan veri seti, `scikit-learn` kütüphanesi içerisinde yer alan açık kaynaklı **Breast Cancer Wisconsin (Diagnostic)** veri setidir.
+The repository focuses on a transparent machine-learning workflow: train/test separation, cross-validated model comparison, hyperparameter tuning, hold-out evaluation, and SHAP-based model interpretation.
 
-* **Satır Sayısı:** 569 hasta örneği
-* **Sütun Sayısı:** 30 bağımsız sayısal özellik ve 1 hedef değişken (target)
-* **Problem Türü:** İkili Sınıflandırma (Binary Classification)
+> This is an educational machine-learning project. It is not a clinical diagnostic system.
 
-## Kurulum ve Çalıştırma Adımları
-Projeyi kendi bilgisayarınızda çalıştırmak için aşağıdaki adımları izleyin:
+## Dataset
 
-1. Bu repository'yi bilgisayarınıza indirin veya klonlayın.
-2. Gerekli kütüphaneleri yüklemek için terminalinizde şu komutu çalıştırın: `pip install -r requirements.txt`
-3. Ana Python dosyasını çalıştırarak veri ön işleme, model eğitimi ve SHAP analizini başlatın: `python breast_cancer_classification.py`
+The project uses the dataset included in scikit-learn:
 
-## Sonuç ve Değerlendirme
-Uygulanan veri ön işleme ve öznitelik seçimi adımlarının ardından eğitilen modeller arasında **Lojistik Regresyon**, Grid Search ile optimize edilerek en iyi performansı göstermiştir. Modelin hiç görmediği test seti üzerindeki performansı **%98 Accuracy** ve **%98 F1-Score** olarak ölçülmüştür. 
+https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_breast_cancer.html
 
-SHAP (SHapley Additive exPlanations) ile yapılan açıklanabilirlik analizinde, modelin tahmin yaparken en çok `worst area` ve `worst concave points` özelliklerini dikkate aldığı görülmüştür. Bu durum, onkolojik parametrelerle ve tıbbi literatürle doğrudan örtüşmektedir.
+It contains:
 
-**Modelin Sınırlılıkları (Limitations):**
-1. **Veri Seti Boyutu:** 569 hastalık örneklem, küresel ve genel geçer bir klinik karar destek sistemi kurmak için nispeten küçüktür.
-2. **Klinik Geçmiş Eksikliği:** Model yalnızca dijitalleştirilmiş görüntü üzerinden elde edilen morfolojik (şekilsel) hücre özelliklerine dayanmaktadır. Hastanın yaşı, genetik yatkınlığı (ör. BRCA mutasyonları) veya aile öyküsü gibi teşhiste hayati rol oynayan demografik ve klinik verileri içermemektedir.
-3. **Tek Başına Karar Vericilik:** Bu model nihai bir teşhis aracı olmaktan ziyade, patoloji uzmanlarına "ikinci bir görüş" (second opinion) sunacak bir yardımcı sistem olarak konumlandırılmalıdır.
+- **569 samples**
+- **30 numerical features**
+- two classes:
+  - `0` — malignant
+  - `1` — benign
+
+The input variables describe quantitative properties of cell nuclei derived from digitized fine-needle aspirate images, including measurements related to radius, texture, perimeter, area, smoothness, concavity, and symmetry.
+
+## Methodology
+
+The current workflow is designed to keep the hold-out test set isolated from model development:
+
+1. Load the Breast Cancer Wisconsin dataset from scikit-learn.
+2. Create a stratified **80/20 train-test split**.
+3. Compare three classifiers using **5-fold stratified cross-validation** on the training set:
+   - Logistic Regression
+   - Support Vector Machine (SVM)
+   - Random Forest
+4. Use `StandardScaler` inside scikit-learn `Pipeline` objects for Logistic Regression and SVM so scaling is fitted only within the training folds.
+5. Compare models using **Macro F1**.
+6. Tune Logistic Regression with `GridSearchCV`.
+7. Evaluate the selected model once on the untouched hold-out test set.
+8. Use SHAP to inspect how the fitted linear model uses the input features.
+
+This revision intentionally avoids fitting scaling, feature-selection, or outlier-processing steps on the full dataset before the train/test split.
+
+## Reproducible Result
+
+Using `random_state=42` and the current workflow, the tuned Logistic Regression model produced approximately:
+
+- **5-fold CV Macro F1:** 0.981
+- **Hold-out accuracy:** 98.25%
+- **Hold-out Macro F1:** 0.981
+- **Confusion matrix:** 41 malignant and 71 benign samples correctly classified, with one error in each class
+
+These values describe one reproducible split of this public dataset and are not evidence of clinical performance or external validation.
+
+## Explainability with SHAP
+
+The project uses `shap.LinearExplainer` on the final Logistic Regression model.
+
+Because the scikit-learn target encoding is `0 = malignant` and `1 = benign`, the sign of a SHAP value must be interpreted relative to the modeled class direction. SHAP magnitude indicates how strongly a feature contributes to the model output for a sample; it does **not** establish biological or clinical causality.
+
+An example summary plot from the project is included in the repository:
+
+![SHAP summary plot](shap_summary_plot.png)
+
+## Repository Structure
+
+```text
+.
+├── breast_cancer_classification.py
+├── requirements.txt
+├── shap_summary_plot.png
+├── README.md
+└── LICENSE
+```
+
+## Installation
+
+Create a virtual environment and install the dependencies:
+
+```bash
+python -m venv .venv
+pip install -r requirements.txt
+```
+
+On Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+## Run
+
+```bash
+python breast_cancer_classification.py
+```
+
+The script prints the cross-validation results, best hyperparameters, classification report, and confusion matrix. It also generates a SHAP summary plot.
+
+## Scope and Limitations
+
+Important limitations include:
+
+- only one public dataset is used
+- the sample size is relatively small
+- there is no external or prospective validation
+- the model operates on precomputed numerical features rather than raw histopathology images
+- the workflow is intended for education and portfolio demonstration
+- SHAP describes model behavior, not medical causality
+- reported metrics should not be generalized to real clinical populations without appropriate validation
+
+The project is best interpreted as a demonstration of reproducible biomedical classification and explainable machine-learning methodology.
