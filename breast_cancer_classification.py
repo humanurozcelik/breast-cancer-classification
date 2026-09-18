@@ -1,206 +1,274 @@
 """
-Proje Adı: Meme Kanseri Teşhisi
-Proje Amacı: Hücre çekirdeği özelliklerini (yarıçap, pürüzsüzlük vb.) kullanarak 
-             tümörün iyi huylu veya kötü huylu  olduğunu tahmin eden bir makine 
-             öğrenmesi modeli geliştirmek.
-Problem Türü: İkili Sınıflandırma
-Kullanılan Kütüphaneler: pandas, numpy, scikit-learn, matplotlib, seaborn, shap
-Çalıştırma Adımları: 
-1. requirements.txt içindeki bağımlılıkları yükleyin (pip install -r requirements.txt)
-2. Bu Python dosyasını baştan sona çalıştırın.
+Breast Cancer Classification with Explainable Machine Learning
+
+Educational biomedical data-science project using the Breast Cancer Wisconsin
+(Diagnostic) dataset included with scikit-learn.
+
+Workflow:
+- stratified train/test split
+- 5-fold cross-validated model comparison
+- leakage-aware scaling inside scikit-learn Pipelines
+- Logistic Regression hyperparameter tuning
+- final hold-out evaluation
+- SHAP-based interpretation
+
+This project is not a clinically validated diagnostic system.
 """
 
-import pandas as pd
-from sklearn.datasets import load_breast_cancer
+from pathlib import Path
 
-# Veri setini pandas ile okuma/oluşturma
-cancer_data = load_breast_cancer()
-df = pd.DataFrame(cancer_data.data, columns=cancer_data.feature_names)
-
-# Hedef değişkeni belirleme 
-# Problem Türü: İkili Sınıflandırma
-# 0:Kötü Huylu, 1:İyi Huylu
-df['target'] = cancer_data.target 
-print("Problem Türü: Sınıflandırma (Classification)\n")
-
-# Veri setinin yapısal incelemesi
-print("--- Veri Setinin İlk 5 Satırı ---")
-print(df.head(), "\n")
-
-print("--- Satır ve Sütun Sayısı ---")
-print(f"Satır Sayısı: {df.shape[0]}, Sütun Sayısı: {df.shape[1]}\n")
-
-print("--- Veri Tipleri ve Bellek Kullanımı ---")
-print(df.info(), "\n")
-
-print("--- Temel İstatistiksel Özet ---")
-print(df.describe().T)
-
-import numpy as np
-from sklearn.preprocessing import StandardScaler
-
-# Eksik Değer Kontrolü 
-print("\n--- Eksik Değer Kontrolü ---")
-missing_values = df.isnull().sum().sum()
-print(f"Toplam Eksik Değer Sayısı: {missing_values}")
-# Veri setinde hiçbir eksik (NaN) değer bulunmamaktadır. 
-# Bu nedenle silme veya doldurma işlemine gerek duyulmamıştır.
-
-# Öznitelik Mühendisliği
-# Gruplama 
-df['tumor_size_category'] = pd.qcut(df['mean area'], q=3, labels=['Kucuk', 'Orta', 'Buyuk'])
-
-# Türetme 
-df['perimeter_to_radius_ratio'] = df['mean perimeter'] / df['mean radius']
-
-# Kategorik Değişken Encoding 
-# Ürettiğimiz 'tumor_size_category' değişkeninde doğal bir hiyerarşi olduğu için Label Encoding uyguluyoruz.
-size_mapping = {'Kucuk': 0, 'Orta': 1, 'Buyuk': 2}
-df['tumor_size_encoded'] = df['tumor_size_category'].map(size_mapping)
-
-df.drop('tumor_size_category', axis=1, inplace=True)
-
-# Aykırı Değerler İşlenmesi 
-# IQR yöntemi kullanılarak aykırı değerler alt ve üst sınırlara baskılanır.
-def cap_outliers_iqr(dataframe, column):
-    Q1 = dataframe[column].quantile(0.25)
-    Q3 = dataframe[column].quantile(0.75)
-    IQR = Q3 - Q1
-    lower_bound = Q1 - 1.5 * IQR
-    upper_bound = Q3 + 1.5 * IQR
-    
-    # Sınırların dışındaki değerleri sınırlara eşitleriz
-    dataframe[column] = np.where(dataframe[column] > upper_bound, upper_bound,
-                        np.where(dataframe[column] < lower_bound, lower_bound, dataframe[column]))
-    return dataframe
-
-# Sınıflandırma hedefimiz ve yeni encode ettiğimiz kategorik sütun hariç tüm sayısal sütunları seçelim
-numerical_cols = [col for col in df.columns if col not in ['target', 'tumor_size_encoded']]
-
-for col in numerical_cols:
-    df = cap_outliers_iqr(df, col)
-
-# Veri Ölçekleme 
-# Veriyi ortalaması 0, standart sapması 1 olacak şekilde dönüştürüyoruz.
-scaler = StandardScaler()
-df[numerical_cols] = scaler.fit_transform(df[numerical_cols])
-
-print("\n--- Ön İşleme Sonrası Veri Seti (İlk 3 Satır) ---")
-print(df[['mean area', 'tumor_size_encoded', 'perimeter_to_radius_ratio']].head(3))
-from sklearn.model_selection import train_test_split
-
-#  Öznitelik Seçimi
-# Filter Yöntemi: Hedef değişkenle korelasyonu düşük olan zayıf öznitelikleri eliyoruz.
-print("\n--- Öznitelik Seçimi ---")
-
-# Tüm özelliklerin target ile olan mutlak korelasyonunu hesaplayalım
-correlations = df.corr()['target'].abs()
-
-# Korelasyonu 0.20'den düşük olan özellikleri belirleyelim
-weak_features = correlations[correlations < 0.20].index.tolist()
-print(f"Elenen Zayıf Özellikler ({len(weak_features)} adet): {weak_features}")
-
-# Zayıf özellikleri veri setinden çıkarıyoruz
-df_selected = df.drop(columns=weak_features)
-print(f"Seçim Sonrası Kalan Sütun Sayısı: {df_selected.shape[1]}")
-
-# Veriyi Train, Validation ve Test Kümelerine Ayırma 
-
-# Bağımsız değişkenler (X) ve hedef değişken (y) ayrımı
-X = df_selected.drop('target', axis=1)
-y = df_selected['target']
-
-# Veriyi %70 Eğitim (Train) ve %30 Geçici (Temp) olarak ayırıyoruz
-X_train, X_temp, y_train, y_temp = train_test_split(X, y, test_size=0.30, random_state=42, stratify=y)
-
-# %30'luk geçici veriyi kendi içinde ikiye bölerek %15 Validation ve %15 Test elde ediyoruz
-X_val, X_test, y_val, y_test = train_test_split(X_temp, y_temp, test_size=0.50, random_state=42, stratify=y_temp)
-
-print("\n--- Veri Bölme İşlemi Sonuçları ---")
-print(f"Eğitim (Train) Seti Boyutu: {X_train.shape[0]} satır")
-print(f"Doğrulama (Validation) Seti Boyutu: {X_val.shape[0]} satır")
-print(f"Test Seti Boyutu: {X_test.shape[0]} satır")
-from sklearn.linear_model import LogisticRegression
-from sklearn.svm import SVC
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score, f1_score
-
-# En Az 3 Farklı Modelin Eğitilmesi
-print("\n--- Modellerin Eğitimi ve Validation Sonuçları ---")
-
-# Modelleri tanımlıyoruz (Tekrarlanabilirlik için random_state=42 kullanıyoruz)
-models = {
-    "Logistic Regression": LogisticRegression(random_state=42, max_iter=1000),
-    "Destek Vektor Makineleri (SVM)": SVC(random_state=42),
-    "Rastgele Orman (Random Forest)": RandomForestClassifier(random_state=42)
-}
-
-# Sonuçları tutmak için boş bir sözlük oluşturuyoruz
-val_results = {}
-
-#  Validation Sonuçlarına Göre Modellerin Karşılaştırılması
-for model_name, model in models.items():
-    # 1. Modeli Eğitim (Train) seti ile eğitiyoruz
-    model.fit(X_train, y_train)
-    
-    # 2. Doğrulama seti üzerinde tahmin yapıyoruz
-    y_val_pred = model.predict(X_val)
-    
-    # 3. Performans metriklerini hesaplıyoruz
-    acc = accuracy_score(y_val, y_val_pred)
-    f1 = f1_score(y_val, y_val_pred)
-    
-    # Sonuçları sözlüğe kaydediyoruz
-    val_results[model_name] = {'Accuracy': acc, 'F1-Score': f1}
-    
-    # Sonuçları ekrana yazdırıyoruz
-    print(f"Model: {model_name}")
-    print(f"Accuracy: {acc:.4f} | F1-Score: {f1:.4f}\n")
-
-# En iyi modeli Accuracy değerine göre otomatik olarak seçip ekrana yazdırıyoruz
-best_model_name = max(val_results, key=lambda k: val_results[k]['Accuracy'])
-print(f" Doğrulama (Validation) Setine Göre En İyi Model: {best_model_name}")
-from sklearn.model_selection import GridSearchCV
-from sklearn.metrics import confusion_matrix, classification_report
-import shap
 import matplotlib.pyplot as plt
+import pandas as pd
+import shap
 
-# Hiperparametre Ayarlama 
-print("\n--- Hiperparametre Optimizasyonu (Grid Search) ---")
-# Ders notlarında belirtildiği üzere Lojistik Regresyon için C ve solver parametrelerini arıyoruz
-param_grid = {
-    'C': [0.01, 0.1, 1.0, 10.0, 100.0],
-    'solver': ['liblinear', 'lbfgs']
-}
+from sklearn.datasets import load_breast_cancer
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix,
+    f1_score,
+)
+from sklearn.model_selection import (
+    GridSearchCV,
+    StratifiedKFold,
+    cross_val_score,
+    train_test_split,
+)
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
 
-# 5 katlı çapraz doğrulama (cv=5) ile en iyi kombinasyonu arıyoruz
-grid_search = GridSearchCV(LogisticRegression(random_state=42, max_iter=1000), 
-                           param_grid, cv=5, scoring='accuracy')
-grid_search.fit(X_train, y_train)
 
-best_log_reg = grid_search.best_estimator_
-print(f"Grid Search ile Bulunan En İyi Parametreler: {grid_search.best_params_}")
+RANDOM_STATE = 42
+OUTPUT_DIR = Path(__file__).resolve().parent
 
-# Test Seti Üzerinde Değerlendirme
-print("\n--- Nihai Test Seti Performansı ---")
-# Modelin daha önce hiç görmediği X_test verisi üzerinde tahmin yapıyoruz
-y_test_pred = best_log_reg.predict(X_test)
 
-print("Karmaşıklık Matrisi (Confusion Matrix):")
-print(confusion_matrix(y_test, y_test_pred))
+def load_dataset():
+    """Load the scikit-learn Breast Cancer Wisconsin dataset as DataFrames."""
+    dataset = load_breast_cancer(as_frame=True)
 
-print("\nSınıflandırma Raporu (Accuracy, Precision, Recall, F1-Score):")
-print(classification_report(y_test, y_test_pred))
+    X = dataset.data.copy()
+    y = dataset.target.copy()
 
-#  Model Yorumu
-# YORUM: Lojistik Regresyon modeli, standartlaştırılmış ve gürültüden arındırılmış 
-# bu veri setinde doğrusal bir karar sınırı ile sınıfları mükemmele yakın bir şekilde ayırmayı başarmıştır. 
+    print("--- Dataset ---")
+    print(f"Samples: {len(X)}")
+    print(f"Features: {X.shape[1]}")
+    print("Target mapping: 0 = malignant, 1 = benign")
+    print(f"Missing values: {int(X.isna().sum().sum())}")
 
-#  Açıklanabilirlik
-print("\n--- Model Açıklanabilirliği (SHAP) Hesaplanıyor ---")
-explainer = shap.LinearExplainer(best_log_reg, X_train)
-shap_values = explainer.shap_values(X_test)
+    return dataset, X, y
 
-# SHAP Özet Grafiği (Summary Plot) oluşturulur
-print("Lütfen açılan SHAP grafiği penceresini inceleyin ve kapatın.")
-shap.summary_plot(shap_values, X_test, feature_names=X_test.columns)
+
+def build_models():
+    """Create the candidate classifiers used for cross-validation."""
+    logistic_regression = Pipeline(
+        [
+            ("scaler", StandardScaler()),
+            (
+                "classifier",
+                LogisticRegression(
+                    max_iter=2000,
+                    random_state=RANDOM_STATE,
+                ),
+            ),
+        ]
+    )
+
+    svm = Pipeline(
+        [
+            ("scaler", StandardScaler()),
+            (
+                "classifier",
+                SVC(random_state=RANDOM_STATE),
+            ),
+        ]
+    )
+
+    random_forest = RandomForestClassifier(
+        n_estimators=200,
+        random_state=RANDOM_STATE,
+    )
+
+    return {
+        "Logistic Regression": logistic_regression,
+        "SVM": svm,
+        "Random Forest": random_forest,
+    }
+
+
+def compare_models(models, X_train, y_train, cv):
+    """Compare candidate models using Macro F1 on the training set only."""
+    print("\n--- 5-Fold Cross-Validation ---")
+
+    results = {}
+
+    for name, model in models.items():
+        scores = cross_val_score(
+            model,
+            X_train,
+            y_train,
+            scoring="f1_macro",
+            cv=cv,
+            n_jobs=-1,
+        )
+
+        results[name] = scores.mean()
+        print(
+            f"{name}: "
+            f"Macro F1 = {scores.mean():.4f} "
+            f"(std = {scores.std():.4f})"
+        )
+
+    return results
+
+
+def tune_logistic_regression(X_train, y_train, cv):
+    """Tune Logistic Regression without using the hold-out test set."""
+    pipeline = Pipeline(
+        [
+            ("scaler", StandardScaler()),
+            (
+                "classifier",
+                LogisticRegression(
+                    max_iter=2000,
+                    random_state=RANDOM_STATE,
+                ),
+            ),
+        ]
+    )
+
+    param_grid = {
+        "classifier__C": [0.01, 0.1, 1.0, 10.0, 100.0],
+        "classifier__solver": ["liblinear", "lbfgs"],
+    }
+
+    search = GridSearchCV(
+        estimator=pipeline,
+        param_grid=param_grid,
+        scoring="f1_macro",
+        cv=cv,
+        n_jobs=-1,
+    )
+    search.fit(X_train, y_train)
+
+    print("\n--- Logistic Regression Grid Search ---")
+    print("Best parameters:", search.best_params_)
+    print(f"Best CV Macro F1: {search.best_score_:.4f}")
+
+    return search.best_estimator_
+
+
+def evaluate_holdout(model, X_test, y_test, target_names):
+    """Evaluate the final model once on the untouched hold-out set."""
+    predictions = model.predict(X_test)
+
+    accuracy = accuracy_score(y_test, predictions)
+    macro_f1 = f1_score(y_test, predictions, average="macro")
+    matrix = confusion_matrix(y_test, predictions)
+
+    print("\n--- Hold-Out Evaluation ---")
+    print(f"Accuracy: {accuracy:.4f}")
+    print(f"Macro F1: {macro_f1:.4f}")
+    print("\nConfusion matrix:")
+    print(matrix)
+    print("\nClassification report:")
+    print(
+        classification_report(
+            y_test,
+            predictions,
+            target_names=target_names,
+        )
+    )
+
+    return predictions
+
+
+def create_shap_plot(model, X_train, X_test):
+    """Generate a SHAP summary plot for the fitted Logistic Regression model."""
+    scaler = model.named_steps["scaler"]
+    classifier = model.named_steps["classifier"]
+
+    X_train_scaled = pd.DataFrame(
+        scaler.transform(X_train),
+        columns=X_train.columns,
+        index=X_train.index,
+    )
+    X_test_scaled = pd.DataFrame(
+        scaler.transform(X_test),
+        columns=X_test.columns,
+        index=X_test.index,
+    )
+
+    explainer = shap.LinearExplainer(classifier, X_train_scaled)
+    explanation = explainer(X_test_scaled)
+
+    shap.summary_plot(
+        explanation.values,
+        X_test_scaled,
+        feature_names=X_test_scaled.columns,
+        show=False,
+    )
+    plt.tight_layout()
+    plt.savefig(
+        OUTPUT_DIR / "shap_summary_plot.png",
+        dpi=300,
+        bbox_inches="tight",
+    )
+    plt.close()
+
+    print(
+        "\nSHAP summary plot saved to:",
+        OUTPUT_DIR / "shap_summary_plot.png",
+    )
+
+
+def main():
+    dataset, X, y = load_dataset()
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X,
+        y,
+        test_size=0.20,
+        random_state=RANDOM_STATE,
+        stratify=y,
+    )
+
+    print("\n--- Data Split ---")
+    print(f"Training samples: {len(X_train)}")
+    print(f"Hold-out samples: {len(X_test)}")
+
+    cv = StratifiedKFold(
+        n_splits=5,
+        shuffle=True,
+        random_state=RANDOM_STATE,
+    )
+
+    models = build_models()
+    compare_models(models, X_train, y_train, cv)
+
+    best_model = tune_logistic_regression(
+        X_train,
+        y_train,
+        cv,
+    )
+
+    evaluate_holdout(
+        best_model,
+        X_test,
+        y_test,
+        dataset.target_names,
+    )
+
+    create_shap_plot(
+        best_model,
+        X_train,
+        X_test,
+    )
+
+    print("\nAnalysis complete.")
+
+
+if __name__ == "__main__":
+    main()
